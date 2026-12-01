@@ -303,7 +303,7 @@ test("Clash output is derived from the rendered Surge profile and retains sortin
       asn: "https://cdn.jsdelivr.net/gh/Loyalsoldier/geoip@release/GeoLite2-ASN.mmdb",
     });
     for (const group of config["proxy-groups"].filter(({ type }) => type !== "select")) {
-      assert.equal(group.url, "http://cp.cloudflare.com/generate_204", group.name);
+      assert.equal(group.url, "https://cp.cloudflare.com/generate_204", group.name);
       assert.equal(group.timeout, 10000, group.name);
       assert.equal(group.interval, 120, group.name);
       assert.equal(group["expected-status"], 204, group.name);
@@ -711,7 +711,7 @@ test("production and development render ordered fallback regions and a url-test 
       showAllGroups: vars.SHOW_ALL_PROXY_GROUPS === "true", repositoryRulesRef: vars.REPOSITORY_RULES_REF });
     assert.match(source, /^test-timeout = 10$/m);
     assert.match(source, /^internet-test-url = http:\/\/bing\.com\/$/m);
-    assert.match(source, /^proxy-test-url = http:\/\/cp\.cloudflare\.com\/generate_204$/m);
+    assert.match(source, /^proxy-test-url = https:\/\/cp\.cloudflare\.com\/generate_204$/m);
     assert.doesNotMatch(source, /^RULE-SET,.*update-interval=/m);
     const { config } = await convertSurgeToClash(source, { ...context, requestUrl });
     for (const [name, provider] of Object.entries(config["rule-providers"])) assert.equal(provider.interval, 86400, name);

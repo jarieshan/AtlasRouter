@@ -392,7 +392,7 @@ test("Dev serves its own page code and isolates data, tokens, module links and t
       assert.equal(new URL(text.match(/^#!MANAGED-CONFIG (\S+)/)[1]).searchParams.get("wifi_assist"), wifiAssist === 1 ? "1" : null);
       assert.match(text, /^test-timeout = 10$/m);
       assert.match(text, /^internet-test-url = http:\/\/bing\.com\/$/m);
-      assert.match(text, /^proxy-test-url = http:\/\/cp\.cloudflare\.com\/generate_204$/m);
+      assert.match(text, /^proxy-test-url = https:\/\/cp\.cloudflare\.com\/generate_204$/m);
       assert.match(text, /^🇺🇸USA-ISP = fallback, .+, interval=120$/m);
       assert.match(text, /^Auto = url-test, include-all-proxies=true, interval=120, tolerance=50,/m);
       assert.doesNotMatch(text, /policy-priority=/);
@@ -407,7 +407,7 @@ test("Dev serves its own page code and isolates data, tokens, module links and t
       assert.deepEqual(proxies.map((node) => node.server).sort(), ["node-1.example.com", "node-2.example.com", "node-3.example.com"]);
       assert.ok(proxies.every((node) => node.port === 443 && node.tls === true && node["dialer-proxy"] === undefined));
       for (const group of groups.filter(({ type }) => type !== "select")) {
-        assert.equal(group.url, "http://cp.cloudflare.com/generate_204");
+        assert.equal(group.url, "https://cp.cloudflare.com/generate_204");
         assert.equal(group.timeout, 10000);
         assert.equal(group.interval, 120);
         assert.equal(group["expected-status"], 204);
@@ -796,7 +796,7 @@ test("Surge and Clash options share a token and allocation, enable DoH and rejec
         assert.equal(auto.interval, 120);
         assert.equal(auto.tolerance, 50);
         for (const group of config["proxy-groups"].filter(({ type }) => type !== "select")) {
-          assert.equal(group.url, "http://cp.cloudflare.com/generate_204", group.name);
+          assert.equal(group.url, "https://cp.cloudflare.com/generate_204", group.name);
           assert.equal(group.timeout, 10000, group.name);
           assert.equal(group.interval, 120, group.name);
           assert.equal(group["expected-status"], 204, group.name);
@@ -854,7 +854,7 @@ test("Surge and Clash options share a token and allocation, enable DoH and rejec
         assert.equal(/^encrypted-dns-follow-outbound-mode = true$/m.test(text), encrypted);
         assert.match(text, /^test-timeout = 10$/m);
         assert.match(text, /^internet-test-url = http:\/\/bing\.com\/$/m);
-        assert.match(text, /^proxy-test-url = http:\/\/cp\.cloudflare\.com\/generate_204$/m);
+        assert.match(text, /^proxy-test-url = https:\/\/cp\.cloudflare\.com\/generate_204$/m);
         assert.ok(text.split("\n").includes(`Auto = url-test, include-all-proxies=true, interval=120, tolerance=50, icon-url=${ICON_BASE}Auto.png`));
         assert.doesNotMatch(text, /tailnet|tailscale/i);
         assert.match(text, /^Proxy = select, 🇺🇸USA-ISP, 🇭🇰HK-IDC, Auto, DIRECT, /m);
