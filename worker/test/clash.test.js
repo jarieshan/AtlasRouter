@@ -25,6 +25,7 @@ const generalSiteRules = ["Alphabet", "GitHub", "Wikimedia"];
 const iconBase = "https://cdn.jsdelivr.net/gh/Koolson/Qure@master/IconSet/Color/";
 const uuid = "11111111-2222-4333-8444-555555555555";
 const vmess = `vmess, vmess.example.com, 443, username=${uuid}, vmess-aead=true, tls=true`;
+const tcpDnsServers = ["tcp://223.5.5.5", "tcp://119.29.29.29"];
 const dohCanary = { "use-application-dns.net": "rcode://name_error" };
 
 function profile() {
@@ -67,8 +68,8 @@ test("subscription DNS follows policy changes and new external DIRECT domain set
   const { config } = await convertSurgeToClash(surge, context);
   const policies = config.dns["nameserver-policy"];
   const provider = await ruleSource(["DOMAIN-SET", domainSet]);
-  assert.deepEqual(policies[`rule-set:${provider.id}`], servers);
-  assert.deepEqual(policies["rule-set:LongBridge"], servers);
+  assert.deepEqual(policies[`rule-set:${provider.id}`], tcpDnsServers);
+  assert.deepEqual(policies["rule-set:LongBridge"], tcpDnsServers);
   assert.ok(!Object.hasOwn(policies, "rule-set:IBKR"));
 });
 
@@ -285,9 +286,9 @@ test("Clash output is derived from the rendered Surge profile and retains sortin
     assert.ok(config.rules.indexOf("RULE-SET,TikTok,GlobalMedia,no-resolve") < generalSiteIndexes[0] && generalSiteIndexes.at(-1) < resolvedLan);
     assert.ok(config.rules.includes(`RULE-SET,${customRejectSource.id},REJECT,no-resolve`));
     assert.ok(config.rules.includes(`RULE-SET,${redPocketSource.id},🇺🇸USA-ISP,no-resolve`));
-    assert.deepEqual(config.dns.nameserver, doh ? ["https://cloudflare-dns.com/dns-query#RULES", "https://dns.google/dns-query#RULES"] : ["223.5.5.5", "119.29.29.29", "system"]);
+    assert.deepEqual(config.dns.nameserver, doh ? ["https://cloudflare-dns.com/dns-query#RULES", "https://dns.google/dns-query#RULES"] : [...tcpDnsServers, "system"]);
     // Node bootstrap must not depend on the proxy used by encrypted DNS.
-    assert.deepEqual(config.dns["proxy-server-nameserver"], ["223.5.5.5", "119.29.29.29", "system"]);
+    assert.deepEqual(config.dns["proxy-server-nameserver"], [...tcpDnsServers, "system"]);
     assert.equal(config.dns["enhanced-mode"], "fake-ip");
     assert.deepEqual(config.dns["fake-ip-filter"], ["+.msftconnecttest.com", "+.msftncsi.com", "use-application-dns.net"]);
     assert.deepEqual(config.profile, { "store-fake-ip": true });
@@ -310,11 +311,11 @@ test("Clash output is derived from the rendered Surge profile and retains sortin
     // Apple and MagicRule Direct are DIRECT too; foreign DoH would hand them overseas CDN addresses.
     assert.deepEqual(config.dns["nameserver-policy"], {
       ...dohCanary,
-      "zslab.ai": ["223.5.5.5", "119.29.29.29"], ".zslab.ai": ["223.5.5.5", "119.29.29.29"],
-      "dns.alidns.com": ["223.5.5.5", "119.29.29.29"], "doh.pub": ["223.5.5.5", "119.29.29.29"],
+      "zslab.ai": tcpDnsServers, ".zslab.ai": tcpDnsServers,
+      "dns.alidns.com": tcpDnsServers, "doh.pub": tcpDnsServers,
       ...Object.fromEntries([customDirectSource.id, "IBKR", "Direct", wechatSource.id, "iCloud", "Apple", "China"].map((provider) => [`rule-set:${provider}`, doh
         ? ["https://dns.alidns.com/dns-query#RULES", "https://doh.pub/dns-query#RULES"]
-        : ["223.5.5.5", "119.29.29.29"]])),
+        : tcpDnsServers])),
     });
     const auto = config["proxy-groups"].find((group) => group.name === "Auto");
     assert.equal(auto.type, "url-test");
@@ -337,7 +338,7 @@ test("Clash output is derived from the rendered Surge profile and retains sortin
     assert.doesNotMatch(output, /ordered smart converted to fallback/);
     assert.doesNotMatch(output, /Host entry|Section host|encrypted-dns-follow-outbound-mode: unsupported/);
     assert.deepEqual(config.tun?.["dns-hijack"], ["any:53", "tcp://any:53"]);
-    if (doh) assert.deepEqual(config.dns["default-nameserver"], ["223.5.5.5", "119.29.29.29"]);
+    assert.deepEqual(config.dns["default-nameserver"], tcpDnsServers);
     assert.ok(config.rules.includes(`RULE-SET,${customDirectSource.id},DIRECT,no-resolve`));
     assert.deepEqual(Object.keys(config["rule-providers"]), [customRejectSource.id, redPocketSource.id, "Speedtest", customDirectSource.id, "IBKR", "LongBridge", "Direct", wechatSource.id, "Cloudflare", "OpenAI", "Anthropic", "Gemini", "Grok", "Cursor", "Perplexity", customAISource.id, "AppleIntelligence", "AppleTV", "iCloud", "AppleProxy", "Apple", "Telegram", "Twitter", "Discord", "YouTube", coinSource.id, "Binance", "OKX", "Bybit", "PayPal", "eBay", "Stripe", "Wise", "Facebook", "Threads", "Reddit", "Line", ...mediaRules, ...generalSiteRules, "China"]);
     for (const id of ["Cloudflare", "Grok", "Cursor", "Perplexity", customAISource.id]) assert.ok(config.rules.includes(`RULE-SET,${id},AIProxy,no-resolve`), id);
@@ -574,10 +575,29 @@ test("UDP skipped for an outbound without UDP relay falls back like Surge instea
   assert.deepEqual(capable.warnings, []);
 });
 
-test("Host UDP DNS mappings preserve suffix depth and omit unsupported values without leaking them", async () => {
+test("Mihomo sends plain DNS over TCP and bootstraps with IP endpoints", async () => {
+  const source = [
+    "[General]",
+    "dns-server = udp://192.0.2.53:5300, 2001:db8::53, tcp://[2001:db8::54]:5353, resolver.example:8053, tls://198.51.100.53, system",
+    "[Host]",
+    "app.example = server:192.0.2.54:5353, [2001:db8::55]:5300",
+    "[Proxy]",
+    `node = ${vmess}`,
+    "[Rule]",
+    "FINAL,DIRECT",
+  ].join("\n");
+  const { config } = await convertSurgeToClash(source, context);
+  const bootstrap = ["tcp://192.0.2.53:5300", "tcp://[2001:db8::53]", "tcp://[2001:db8::54]:5353"];
+  assert.deepEqual(config.dns["default-nameserver"], bootstrap);
+  assert.deepEqual(config.dns.nameserver, [...bootstrap, "tcp://resolver.example:8053", "tls://198.51.100.53", "system"]);
+  assert.deepEqual(config.dns["proxy-server-nameserver"], config.dns.nameserver);
+  assert.deepEqual(config.dns["nameserver-policy"]["app.example"], ["tcp://192.0.2.54:5353", "tcp://[2001:db8::55]:5300"]);
+});
+
+test("Host DNS mappings use TCP, preserve suffix depth and omit unsupported values without leaking them", async () => {
   const source = `[Host]\nexample.com = server:223.5.5.5, 119.29.29.29\n*.example.com = server:9.9.9.9\nexample.com = server:8.8.8.8\ninvalid.example = server:999.1.1.1\nsecret.example = script:NEVER_LOG_THIS\n[Proxy]\nnode = trojan, example.com, 443, password=TEST_ONLY\n[Rule]\nFINAL,node\n`;
   const { config, warnings } = await convertSurgeToClash(source, context);
-  assert.deepEqual({ ...config.dns["nameserver-policy"] }, { ...dohCanary, "example.com": ["223.5.5.5", "119.29.29.29"], ".example.com": ["9.9.9.9"] });
+  assert.deepEqual({ ...config.dns["nameserver-policy"] }, { ...dohCanary, "example.com": tcpDnsServers, ".example.com": ["tcp://9.9.9.9"] });
   assert.equal(warnings.length, 2);
   assert.doesNotMatch(warnings.join("\n"), /secret\.example|NEVER_LOG_THIS|999\.1\.1\.1/);
 });
@@ -603,7 +623,7 @@ test("Host DoH mappings follow the outbound setting and only reuse declared doma
   const genericUrl = "https://rules.example.com/direct.list";
   const ruleSet = await ruleSource(["RULE-SET", genericUrl]);
   const mapped = await convertSurgeToClash(`[Host]\nRULE-SET:${genericUrl} = server:223.5.5.5\nRULE-SET:${directUrl} = server:119.29.29.29\n[Proxy]\nnode = ${vmess}\n[Rule]\nRULE-SET,${genericUrl},DIRECT,no-resolve\nRULE-SET,${directUrl},DIRECT,no-resolve\nFINAL,node\n`, context);
-  assert.deepEqual({ ...mapped.config.dns["nameserver-policy"] }, { ...dohCanary, [`rule-set:${ruleSet.id}`]: ["223.5.5.5"], "rule-set:China": ["119.29.29.29"] });
+  assert.deepEqual({ ...mapped.config.dns["nameserver-policy"] }, { ...dohCanary, [`rule-set:${ruleSet.id}`]: ["tcp://223.5.5.5"], "rule-set:China": ["tcp://119.29.29.29"] });
   assert.deepEqual(mapped.warnings, []);
 });
 
@@ -620,7 +640,7 @@ test("resolved node hostnames are pinned ahead of zslab.ai in Surge Host and Cla
   }
   const { config, warnings } = await convertSurgeToClash(renderSurgeProfile({ ...profile(), hosts, options: { client: "clash" } }), context);
   assert.deepEqual(config.hosts, { "hk-1.example.com": "192.0.2.1", "us-1.example.com": ["192.0.2.2", "192.0.2.3"] });
-  assert.deepEqual([config.dns["nameserver-policy"]["zslab.ai"], config.dns["nameserver-policy"][".zslab.ai"]], [["223.5.5.5", "119.29.29.29"], ["223.5.5.5", "119.29.29.29"]]);
+  assert.deepEqual([config.dns["nameserver-policy"]["zslab.ai"], config.dns["nameserver-policy"][".zslab.ai"]], [tcpDnsServers, tcpDnsServers]);
   assert.doesNotMatch(warnings.join("\n"), /Section script|Host entry/);
   assert.equal((await convertSurgeToClash(renderSurgeProfile(profile()), context)).config.hosts, undefined);
 });
@@ -974,8 +994,8 @@ test("unsupported nodes, empty groups, cycles and dangling rules are removed wit
 test("new supported settings and rules flow from Surge without editing a Clash template", async () => {
   const source = `[General]\ndns-server = 9.9.9.9\nipv6 = true\nread-etc-hosts = false\n[Proxy]\nnode = trojan, example.com, 443, password=TEST_ONLY\n[Rule]\nDOMAIN-SUFFIX,new.example,DIRECT\nDEST-PORT,123,REJECT\nFINAL,node\n`;
   const { config } = await convertSurgeToClash(source, context);
-  assert.deepEqual(config.dns.nameserver, ["9.9.9.9"]);
-  assert.deepEqual(config.dns["proxy-server-nameserver"], ["9.9.9.9"]);
+  assert.deepEqual(config.dns.nameserver, ["tcp://9.9.9.9"]);
+  assert.deepEqual(config.dns["proxy-server-nameserver"], ["tcp://9.9.9.9"]);
   assert.equal(config.ipv6, true);
   assert.equal(config.dns["use-system-hosts"], false);
   assert.deepEqual(config.rules, ["DOMAIN-SUFFIX,new.example,DIRECT", "DST-PORT,123,REJECT", "MATCH,node"]);

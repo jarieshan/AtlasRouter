@@ -64,6 +64,20 @@ export async function renderClashProfile(profile, context) {
   return `${notes.join("\n")}\n${stringify(config, { lineWidth: 0, aliasDuplicateObjects: false })}`;
 }
 
+function mihomoNameserver(server) {
+  if (server === "system" || server.includes("://")) return server.replace(/^(?:udp|tcp):\/\//i, "tcp://");
+  // A bare IPv6 address needs brackets when used in a nameserver URL.
+  const address = URL.canParse(`tcp://[${server}]`) ? `[${server}]` : server;
+  return `tcp://${address}`;
+}
+
+function isTcpIpNameserver(server) {
+  if (!server.startsWith("tcp://") || !URL.canParse(server)) return false;
+  const url = new URL(server);
+  return (isIpv4(url.hostname) || url.hostname.startsWith("[")) &&
+    !(url.username || url.password || url.pathname || url.search || url.hash);
+}
+
 function convertGeneral(general, warn) {
   // Surge's enhanced mode answers with fake IPs and keeps the mapping across restarts, so
   // no-resolve IP rules never match domain traffic and app lookups never wait for DoH.
@@ -104,21 +118,22 @@ function convertGeneral(general, warn) {
   });
   read("read-etc-hosts", (value) => { dns["use-system-hosts"] = surgeBoolean(value); });
   let plain = ["system"];
-  read("dns-server", (value) => { plain = splitSurgeList(value); });
+  read("dns-server", (value) => { plain = splitSurgeList(value).map(mihomoNameserver); });
   dns.nameserver = plain;
+  // Mihomo's built-in bootstrap uses UDP. Supply TCP IP endpoints in both DoH modes.
+  const bootstrap = plain.filter(isTcpIpNameserver);
+  if (bootstrap.length) dns["default-nameserver"] = bootstrap;
   let encrypted;
   read("encrypted-dns-server", (value) => {
     const servers = splitSurgeList(value);
     if (!servers.length || servers.some((entry) => !/^(https|tls|quic):\/\//.test(entry))) throw new Error();
     encrypted = servers;
     dns.nameserver = encrypted;
-    const bootstrap = plain.filter((entry) => entry !== "system" && !entry.includes("://"));
-    if (bootstrap.length) dns["default-nameserver"] = bootstrap;
   });
   dns["proxy-server-nameserver"] = [...dns.nameserver];
   read("encrypted-dns-follow-outbound-mode", (value) => {
     if (!surgeBoolean(value) || !encrypted) return;
-    // Route encrypted queries only; keep node bootstrap and Host UDP DNS direct.
+    // Route encrypted queries only; keep node bootstrap and Host TCP DNS direct.
     dns.nameserver = encrypted.map((server) => `${server}#RULES`);
     dns["proxy-server-nameserver"] = [...plain];
   });
@@ -185,8 +200,8 @@ async function convertHostDns(lines, providers, general, requestUrl, warn) {
       }
       if (!value.startsWith("server:")) throw new Error();
       const servers = splitSurgeList(value.slice(7)).map((server) => {
-        if (/^(?:\d{1,3}\.){3}\d{1,3}$/.test(server)
-          && server.split(".").every((part) => Number(part) <= 255)) return server;
+        const nameserver = mihomoNameserver(server);
+        if (isTcpIpNameserver(nameserver)) return nameserver;
         const url = new URL(server);
         if (url.protocol !== "https:" || url.username || url.password || url.hash) throw new Error();
         return url.toString() + (surgeBoolean(general.get("encrypted-dns-follow-outbound-mode") ?? "false") ? "#RULES" : "");

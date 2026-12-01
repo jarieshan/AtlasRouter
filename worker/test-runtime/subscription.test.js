@@ -23,6 +23,7 @@ const ORIGIN = "https://atlas.example";
 
 const WECHAT_URL = "https://cdn.jsdelivr.net/gh/jarieshan/AtlasRouter@master/surge/rule-sets/WeChat.list";
 const WECHAT_RULE_ID = `rule-${createHash("sha256").update(`RULE-SET:${WECHAT_URL}`).digest("hex").slice(0, 32)}`;
+const tcpDnsServers = ["tcp://223.5.5.5", "tcp://119.29.29.29"];
 const CUSTOM_DIRECT_URL = "https://cdn.jsdelivr.net/gh/jarieshan/AtlasRouter@master/surge/rule-sets/CustomDirect.list";
 const CUSTOM_DIRECT_RULE_ID = `rule-${createHash("sha256").update(`RULE-SET:${CUSTOM_DIRECT_URL}`).digest("hex").slice(0, 32)}`;
 const CUSTOM_REJECT_URL = "https://cdn.jsdelivr.net/gh/jarieshan/AtlasRouter@master/surge/rule-sets/CustomReject.list";
@@ -398,6 +399,8 @@ test("Dev serves its own page code and isolates data, tokens, module links and t
     } else {
       const config = parseYaml(text);
       const { proxies, "proxy-groups": groups } = config;
+      assert.deepEqual(config.dns["default-nameserver"], tcpDnsServers);
+      assert.deepEqual(config.dns["proxy-server-nameserver"], [...tcpDnsServers, "system"]);
       assert.equal(config["network-strategy"], wifiAssist === 1 ? "fallback" : undefined);
       assert.deepEqual(config["fallback-network-type"], wifiAssist === 1 ? ["cellular"] : undefined);
       assert.equal(proxies.length, 3);
@@ -767,16 +770,17 @@ test("Surge and Clash options share a token and allocation, enable DoH and rejec
         assert.equal(config.proxies.length, 4);
         for (const group of profile.groups) assert.deepEqual(config["proxy-groups"].find(({ name }) => name === group.group).proxies, group.nodes.map(({ name }) => name));
         assert.equal(config.dns.nameserver.every((server) => server.startsWith("https://")), encrypted);
-        assert.deepEqual(config.dns.nameserver, encrypted ? ["https://cloudflare-dns.com/dns-query#RULES", "https://dns.google/dns-query#RULES"] : ["223.5.5.5", "119.29.29.29", "system"]);
-        assert.deepEqual(config.dns["proxy-server-nameserver"], ["223.5.5.5", "119.29.29.29", "system"]);
+        assert.deepEqual(config.dns.nameserver, encrypted ? ["https://cloudflare-dns.com/dns-query#RULES", "https://dns.google/dns-query#RULES"] : [...tcpDnsServers, "system"]);
+        assert.deepEqual(config.dns["default-nameserver"], tcpDnsServers);
+        assert.deepEqual(config.dns["proxy-server-nameserver"], [...tcpDnsServers, "system"]);
         assert.equal(config.dns["enhanced-mode"], "fake-ip");
         assert.deepEqual(config.dns["nameserver-policy"], {
           "use-application-dns.net": "rcode://name_error",
-          "zslab.ai": ["223.5.5.5", "119.29.29.29"], ".zslab.ai": ["223.5.5.5", "119.29.29.29"],
-          "dns.alidns.com": ["223.5.5.5", "119.29.29.29"], "doh.pub": ["223.5.5.5", "119.29.29.29"],
+          "zslab.ai": tcpDnsServers, ".zslab.ai": tcpDnsServers,
+          "dns.alidns.com": tcpDnsServers, "doh.pub": tcpDnsServers,
           ...Object.fromEntries([CUSTOM_DIRECT_RULE_ID, "IBKR", "Direct", WECHAT_RULE_ID, "iCloud", "Apple", "China"].map((id) => [`rule-set:${id}`, encrypted
             ? ["https://dns.alidns.com/dns-query#RULES", "https://doh.pub/dns-query#RULES"]
-            : ["223.5.5.5", "119.29.29.29"]])),
+            : tcpDnsServers])),
         });
         assert.deepEqual(Object.keys(config.hosts).sort(), [...new Set(config.proxies.map(({ server }) => server))].sort());
         assert.ok(Object.values(config.hosts).every((address) => address === TEST_NODE_ADDRESS));
